@@ -1,0 +1,26 @@
+# Never commit data, outputs or local environments
+*.csv
+*.tsv
+*.parquet
+*.sas7bdat
+*.xlsx
+*.xls
+*.pkl
+*.pickle
+*.feather
+*.jsonl
+*.sqlite
+*.sqlite3
+*.db
+*.log
+*.docx
+*.pdf
+*.png
+outputs/
+data/
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/

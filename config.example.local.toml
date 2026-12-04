@@ -1,0 +1,11 @@
+[input]
+kind = "csv_dir"
+data_dir = "data/koges_csv"
+id_column = "RID"
+encoding = "utf-8-sig"
+
+[run]
+mi_imputations = 20
+seed = 2026
+small_cell = 5
+

@@ -1,0 +1,28 @@
+[input]
+kind = "wave_files"
+id_column = "ID"
+encoding = "cp949"
+sas_chunksize = 20000
+
+[input.files]
+CT1 = "waves/ct1.parquet"
+CT2 = "waves/ct2.parquet"
+AS1 = "waves/as1.parquet"
+AS2 = "waves/as2.parquet"
+AS3 = "waves/as3.parquet"
+AS4 = "waves/as4.parquet"
+AS5 = "waves/as5.parquet"
+AS6 = "waves/as6.parquet"
+AS7 = "waves/as7.parquet"
+AS8 = "waves/as8.parquet"
+AS9 = "waves/as9.parquet"
+NC1 = "waves/nc1.parquet"
+NC2 = "waves/nc2.parquet"
+NC3 = "waves/nc3.parquet"
+NC4 = "waves/nc4.parquet"
+NC5 = "waves/nc5.parquet"
+
+[run]
+mi_imputations = 20
+seed = 2026
+small_cell = 5
