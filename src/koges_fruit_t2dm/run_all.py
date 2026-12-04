@@ -81,7 +81,7 @@ def main(argv=None) -> int:
         for c in A.COHORTS:
             frames[c], f = select(base[c], st, cov)
             flow.extend(f)
-        a = A.combine(frames)
+        a = A.combine(frames, st)
         print(f"[{time.time() - t0:6.0f}s] {sid}: " + ", ".join(
             f"{c} {int(frames[c].in_cc.sum())}/{int(frames[c].loc[frames[c].in_cc].event.sum())}"
             for c in A.COHORTS), flush=True)
@@ -105,7 +105,7 @@ def main(argv=None) -> int:
             em.table(sid, "table3", t3)
             em.table(sid, "table3_components", t3c)
             em.table(sid, "etable2_interaction", inter)
-            em.table(sid, "quintile_cutpoints", A.cutpoint_table(a, sid))
+            em.table(sid, "quintile_cutpoints", A.cutpoint_table(a, st, sid))
             if sid == "primary":
                 em.table(sid, "table1_descriptives", A.descriptives(a, sid))
                 em.table(sid, "etable5_intake_items", A.intake_items(a, sid))

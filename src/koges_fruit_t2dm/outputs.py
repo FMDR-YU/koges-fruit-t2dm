@@ -3,19 +3,54 @@ from __future__ import annotations
 import json
 import math
 import platform
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-COUNT_HINTS = ("n", "events", "count", "cc_n", "cc_events", "analytic_n", "analytic_events",
-               "n_q5", "events_q5", "n_quintile", "events_quintile", "n_valid", "missing",
-               "n_total", "complete_cases")
+COUNT_FIELDS = frozenset("""
+    n events count cc_n cc_events analytic_n analytic_events n_q5 events_q5 n_quintile
+    events_quintile n_valid missing n_total complete_cases excluded intervals
+    events_before_ffq_b events_at_ffq_b_exam events_after_ffq_b events_ffq_b_date_unavailable
+    events_before_ffq_b_month events_in_ffq_b_month events_after_ffq_b_month
+    events_known_dx_or_treatment events_laboratory_only
+    n_urban0_q1 events_urban0_q1 n_urban0_q5 events_urban0_q5
+    n_urban1_q1 events_urban1_q1 n_urban1_q5 events_urban1_q5
+""".split())
+COUNT_PATTERNS = (re.compile(r"^(CT|AS|NC|Pooled|Urban|Rural)_(n|events)$"),)
+OTHER_FIELDS = frozenset("""
+    scenario group cohort step stratum subgroup level variable item area quintile model model_id
+    riskset_id label analysis panel unit reported_term method target covariate check bound ok note
+    estimable setting components rural cohort_indicators ties terms dropped_constant warning
+    boundary kind value file row column
+    hr lcl ucl p se_log p_trend hr_per_serving_week wald_chi2_4df
+    RERI RERI_se RERI_lcl RERI_ucl AP AP_se AP_lcl AP_ucl b_interaction se_interaction
+    HR_ratio HR_ratio_lcl HR_ratio_ucl p_multiplicative HR10 HR10_lcl HR10_ucl HR01 HR01_lcl
+    HR01_ucl HR11 HR11_lcl HR11_ucl urban_Q5vsQ1 urban_Q5vsQ1_lcl urban_Q5vsQ1_ucl
+    rural_Q5vsQ1 rural_Q5vsQ1_lcl rural_Q5vsQ1_ucl reri reri_lcl reri_ucl ap fmi
+    mean sd median p25 p75 min max ess smd_unweighted smd_weighted max_abs_smd_unweighted
+    max_abs_smd_weighted pct_of_valid pct_any_intake exposure_median
+    person_years cc_person_years cc_person_years_after_ffq_b cc_ir_per_1000py
+""".split())
+OTHER_PATTERNS = (re.compile(r"^(CT|AS|NC|Pooled)_(Q5_hr|Q5_lcl|Q5_ucl|p_trend)$"),
+                  re.compile(r"^(Urban|Rural)_(hr|lcl|ucl)$"))
+
+
+def field_type(col: str, strict: bool = True) -> str | None:
+    if col in COUNT_FIELDS or any(r.match(col) for r in COUNT_PATTERNS):
+        return "count"
+    if col in OTHER_FIELDS or any(r.match(col) for r in OTHER_PATTERNS):
+        return "other"
+    if strict:
+        raise ValueError(f"Output column {col!r} is not in the field schema (outputs.py); "
+                         "register it as a count or as another field")
+    return None
 
 
 def _is_count(col: str) -> bool:
-    return col in COUNT_HINTS or col.startswith(("n_", "events_")) or col.endswith(("_n", "_events"))
+    return field_type(col, strict=False) == "count"
 
 
 class Emitter:
@@ -31,6 +66,7 @@ class Emitter:
     def table(self, scenario: str, name: str, df: pd.DataFrame) -> None:
         if df is None or len(df) == 0:
             return
+        types = {str(col): field_type(str(col)) for col in df.columns}
         folder = self.root / scenario
         folder.mkdir(exist_ok=True)
         path = folder / f"{name}.csv"
@@ -38,7 +74,7 @@ class Emitter:
         self.files.append({"file": f"{scenario}/{name}.csv", "rows": int(len(df)),
                            "columns": list(map(str, df.columns))})
         for col in df.columns:
-            if not _is_count(str(col)):
+            if types[str(col)] != "count":
                 continue
             v = pd.to_numeric(df[col], errors="coerce")
             bad = v.gt(0) & v.lt(self.small_cell)

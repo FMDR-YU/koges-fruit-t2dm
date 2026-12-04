@@ -48,11 +48,18 @@ DEFINITIONS = {
     "exposure": "Average of the first two FFQs (servings/week, 12 fruit items); FFQ A > 50 excluded; "
                 "FFQ B > 50: FFQ A used and follow-up censored at the FFQ B examination",
     "quintiles": "Cohort-specific quintiles (and pooled quintiles for the pooled trend) cut at the "
-                 "20th, 40th, 60th and 80th percentiles; equal intakes always share a quintile, so "
-                 "group sizes can differ slightly and results do not depend on participant IDs",
+                 "20th, 40th, 60th and 80th percentiles (linear interpolation) of the analytic "
+                 "sample, computed exactly on the 1/20 serving/week scale of the two-FFQ average; "
+                 "an intake equal to a cut point belongs to the lower quintile and equal intakes "
+                 "always share a quintile, so group sizes can differ slightly and results do not "
+                 "depend on participant IDs or on floating-point rounding",
+    "time_updated": "S11: follow-up split at the FFQ B examination month; the FFQ A exposure applies "
+                    "up to and including that month and the two-FFQ average from the next month; "
+                    "both use the primary quintile cut points",
     "export_small_cells": "Counts 1-4 are shown as '<5' in the export copy only; cells from which a "
-                          "masked count could be recovered by subtraction within the same file are "
-                          "shown as 'masked'. Estimates are never changed",
+                          "masked count could be recovered or narrowed to one value through sums "
+                          "within or across files are shown as 'masked'. Estimates are "
+                          "never changed",
 }
 
 SCENARIOS: dict = {

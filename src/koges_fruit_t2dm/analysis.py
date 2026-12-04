@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from . import interaction as INT
-from .exposure import quintile_medians, quintiles
+from .exposure import exposure_units, quintile_medians, quintiles
 from .models import FitLog, NotEstimable, fit_cox, iv_pool, wald
 
 COHORTS = ["CT", "AS", "NC"]
@@ -36,7 +36,7 @@ def stratum(d: pd.DataFrame) -> pd.Series:
     return s
 
 
-def combine(frames: dict) -> pd.DataFrame:
+def combine(frames: dict, settings: dict) -> pd.DataFrame:
     parts = []
     for c in COHORTS:
         d = frames[c].copy()
@@ -44,7 +44,7 @@ def combine(frames: dict) -> pd.DataFrame:
         parts.append(d)
     a = pd.concat(parts)
     a["stratum"] = stratum(a)
-    a["gq"] = quintiles(a.exposure)
+    a["gq"] = quintiles(a.exposure, exposure_units(settings))
     a["gscore"] = quintile_medians(a.exposure, a.gq)
     for k in range(2, 6):
         a[f"q{k}"] = a.q.eq(k).astype(int)
@@ -289,15 +289,16 @@ def intake_items(a: pd.DataFrame, sid: str) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def cutpoint_table(a: pd.DataFrame, sid: str) -> pd.DataFrame:
+def cutpoint_table(a: pd.DataFrame, settings: dict, sid: str) -> pd.DataFrame:
     from .exposure import cutpoints
+    per = exposure_units(settings)
     rows = []
     for c in COHORTS:
         d = a.loc[a.cohort.eq(c)]
-        t = cutpoints(d.exposure, d.q)
+        t = cutpoints(d.exposure, d.q, per)
         t.insert(0, "group", c)
         rows.append(t)
-    t = cutpoints(a.exposure, a.gq)
+    t = cutpoints(a.exposure, a.gq, per)
     t.insert(0, "group", "Pooled")
     rows.append(t)
     out = pd.concat(rows, ignore_index=True)

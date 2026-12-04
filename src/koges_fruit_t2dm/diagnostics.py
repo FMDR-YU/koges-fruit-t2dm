@@ -19,6 +19,7 @@ def timing_aggregate(frames: dict, sid: str) -> pd.DataFrame:
                      "events_before_ffq_b": int(rel.lt(0).sum()),
                      "events_at_ffq_b_exam": int(rel.eq(0).sum()),
                      "events_after_ffq_b": int(rel.gt(0).sum()),
+                     "events_ffq_b_date_unavailable": int(rel.isna().sum()),
                      "events_known_dx_or_treatment": int(s.first_event_known.sum()),
                      "events_laboratory_only": int((~s.first_event_known.astype(bool)).sum()),
                      "cc_person_years_after_ffq_b": float(
@@ -39,16 +40,20 @@ def time_updated(frames: dict, cov: list[str], settings: dict, sid: str, log: Fi
                                  f"examination ({after} participants with follow-up after it)",
                          "n": len(cc), "events": int(cc.event.sum())})
             continue
-        cuts = X.cutpoints(d.exposure, d.q)
-        bounds = cuts.loc[cuts.boundary.str.contains("/"), "value"].tolist()
+        per = X.exposure_units(settings)
+        cuts = X.percentile_cuts(d.exposure, per)
+        if not X.assign_quintiles(d.exposure, cuts, per).eq(d.q).all():
+            raise RuntimeError(f"S11 {c}: cut points do not reproduce the primary quintiles")
         tb = cc.t_b.where(cc.t_b.gt(0))
         split = tb.notna() & cc.time.gt(tb)
         first = pd.DataFrame({"start": 0.0, "stop": cc.time.where(~split, tb),
                               "event": cc.event.where(~split, 0), "expo": cc.ffq_a})
-        second = pd.DataFrame({"start": tb[split], "stop": cc.time[split], "event": cc.event[split],
-                               "expo": cc.exposure[split]})
+        second = pd.DataFrame({"start": tb[split] + 0.5, "stop": cc.time[split],
+                               "event": cc.event[split], "expo": cc.exposure[split]})
         long = pd.concat([first, second]).join(cc[cov])
-        long["qtv"] = X.assign_by_cutpoints(long.expo, bounds)
+        long["qtv"] = X.assign_quintiles(long.expo, cuts, per)
+        if long.qtv.isna().any() or not long.start.lt(long.stop).all():
+            raise RuntimeError(f"S11 {c}: invalid split intervals")
         for k in range(2, 6):
             long[f"q{k}"] = long.qtv.eq(k).astype(float)
         terms = [f"q{k}" for k in range(2, 6)] + cov
@@ -63,7 +68,10 @@ def time_updated(frames: dict, cov: list[str], settings: dict, sid: str, log: Fi
                          "dropped_constant": "", "warning": ""})
         rows.append({"scenario": sid, "cohort": c, "estimable": True, "note": "",
                      "n": len(cc), "events": int(cc.event.sum()), "intervals": len(long),
-                     "events_before_ffq_b": int((cc.event.eq(1) & ~split).sum()),
+                     "events_before_ffq_b_month": int((cc.event.eq(1) & cc.time.lt(tb)).sum()),
+                     "events_in_ffq_b_month": int((cc.event.eq(1) & cc.time.eq(tb)).sum()),
+                     "events_after_ffq_b_month": int((cc.event.eq(1) & split).sum()),
+                     "events_ffq_b_date_unavailable": int((cc.event.eq(1) & tb.isna()).sum()),
                      **{k: w[k] for k in ("hr", "lcl", "ucl", "p", "se_log")}})
     out = pd.DataFrame(rows)
     est = out.loc[out.estimable.eq(True)] if "estimable" in out else out.iloc[0:0]

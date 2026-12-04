@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import math
+from fractions import Fraction
+
 import numpy as np
 import pandas as pd
 
@@ -73,19 +76,71 @@ def as1_months_factor(as3_wave, settings: dict) -> list[float] | None:
     return out
 
 
+def decimal_units(settings: dict) -> int:
+    d = settings["exposure.item_round"]
+    if isinstance(d, bool) or not isinstance(d, int) or d < 0:
+        raise ValueError("exposure.item_round must be a whole number of decimals")
+    return 10 ** d
+
+
+def exposure_units(settings: dict) -> int:
+    return 2 * decimal_units(settings)
+
+
+def to_units(x: pd.Series, per_unit: int) -> pd.Series:
+    v = x.to_numpy(dtype=float) * per_unit
+    if np.isinf(v).any():
+        raise ValueError("Exposure has non-finite values")
+    r = np.round(v)
+    seen = ~np.isnan(v)
+    if seen.any() and np.abs(v[seen] - r[seen]).max() > 1e-6:
+        raise ValueError(f"Exposure is not on the 1/{per_unit} serving/week scale")
+    return pd.Series(r, index=x.index)
+
+
 def total(items: pd.DataFrame, settings: dict, cohort: str) -> pd.Series:
     n = ITEM_SETS[settings["exposure.items"]]
     k = settings["exposure.min_items"][cohort]
-    return items.iloc[:, :n].sum(axis=1, min_count=k)
+    per = decimal_units(settings)
+    return to_units(items.iloc[:, :n].sum(axis=1, min_count=k), per) / per
 
 
-def quintiles(x: pd.Series) -> pd.Series:
+def average_two(a: pd.Series, b: pd.Series, settings: dict) -> pd.Series:
+    per = decimal_units(settings)
+    return (to_units(a, per) + to_units(b, per)) / (2 * per)
+
+
+PERCENTILES = (Fraction(1, 5), Fraction(2, 5), Fraction(3, 5), Fraction(4, 5))
+
+
+def percentile_cuts(x: pd.Series, per_unit: int) -> list[Fraction]:
     if x.isna().any():
         raise ValueError("Quintiles need a fully observed exposure")
-    cuts = np.quantile(x.to_numpy(dtype=float), [0.2, 0.4, 0.6, 0.8])
-    q = pd.Series(np.searchsorted(cuts, x.to_numpy(dtype=float), side="left") + 1, index=x.index)
-    if q.nunique() != 5:
-        raise ValueError("Exposure has too few distinct values for five quintiles")
+    u = np.sort(to_units(x, per_unit).to_numpy()).astype(np.int64)
+    n = len(u)
+    if n < 5:
+        raise ValueError("Quintiles need at least five participants")
+    cuts = []
+    for p in PERCENTILES:
+        h = (n - 1) * p
+        lo = h.numerator // h.denominator
+        hi = min(lo + 1, n - 1)
+        cuts.append(Fraction(int(u[lo])) + (h - lo) * (int(u[hi]) - int(u[lo])))
+    return cuts
+
+
+def assign_quintiles(x: pd.Series, cuts: list[Fraction], per_unit: int) -> pd.Series:
+    first_above = np.array([math.floor(c) + 1 for c in cuts], dtype=float)
+    u = to_units(x, per_unit)
+    q = np.searchsorted(first_above, u.to_numpy(), side="right") + 1
+    return pd.Series(q, index=x.index).where(x.notna())
+
+
+def quintiles(x: pd.Series, per_unit: int) -> pd.Series:
+    q = assign_quintiles(x, percentile_cuts(x, per_unit), per_unit)
+    empty = [k for k in range(1, 6) if not q.eq(k).any()]
+    if empty:
+        raise ValueError(f"Quintile(s) {empty} would be empty: too many equal intakes at a cut point")
     return q.astype(int)
 
 
@@ -93,17 +148,12 @@ def quintile_medians(x: pd.Series, q: pd.Series) -> pd.Series:
     return x.groupby(q).transform("median")
 
 
-def cutpoints(x: pd.Series, q: pd.Series) -> pd.DataFrame:
-    rows = []
-    for k in range(1, 5):
-        hi, lo = x[q == k].max(), x[q == k + 1].min()
-        rows.append({"boundary": f"Q{k}/Q{k + 1}", "value": float((hi + lo) / 2)})
-    med = x.groupby(q).median()
-    for k, v in med.items():
-        rows.append({"boundary": f"Q{k}_median", "value": float(v)})
+def cutpoints(x: pd.Series, q: pd.Series, per_unit: int) -> pd.DataFrame:
+    cuts = percentile_cuts(x, per_unit)
+    if not assign_quintiles(x, cuts, per_unit).eq(q).all():
+        raise RuntimeError("Cut points do not reproduce the quintile assignment")
+    rows = [{"boundary": f"Q{k}/Q{k + 1}", "kind": "percentile_cut", "value": float(c / per_unit)}
+            for k, c in enumerate(cuts, start=1)]
+    for k, v in x.groupby(q).median().items():
+        rows.append({"boundary": f"Q{k}", "kind": "median", "value": float(v)})
     return pd.DataFrame(rows)
-
-
-def assign_by_cutpoints(x: pd.Series, bounds: list[float]) -> pd.Series:
-    return pd.Series(np.searchsorted(np.asarray(bounds), x.to_numpy(), side="right") + 1,
-                     index=x.index).where(x.notna())

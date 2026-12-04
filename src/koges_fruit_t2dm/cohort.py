@@ -235,12 +235,13 @@ def build(loader: Loader, c: str, settings: dict) -> tuple[pd.DataFrame, pd.Data
     items_b = X.item_servings(wb, True, settings).reindex(x.index)
     a, b = X.total(items_a, settings, c), X.total(items_b, settings, c)
     x["ffq_a"], x["ffq_b"] = a, b
-    x["ffq_b_high"] = b.gt(settings["exposure.cap"])
-    x["cavg"] = ((a + b) / 2).mask(x.ffq_b_high, a)
+    per = X.decimal_units(settings)
+    x["ffq_b_high"] = X.to_units(b, per).gt(settings["exposure.cap"] * per)
+    x["cavg"] = X.average_two(a, b, settings).mask(x.ffq_b_high, a)
     n_items = X.ITEM_SETS[settings["exposure.items"]]
     for name in X.FRUIT_NAMES[:n_items]:
         ia, ib = items_a[name].fillna(0.0), items_b[name].fillna(0.0)
-        x["it_" + name] = ((ia + ib) / 2).mask(x.ffq_b_high, ia)
+        x["it_" + name] = X.average_two(ia, ib, settings).mask(x.ffq_b_high, ia)
         x["itA_" + name], x["itB_" + name] = items_a[name], items_b[name]
     x["weight_b"] = wb.val("WEIGHT", bounds=(20, 400)).reindex(x.index)
     if c == "CT":
@@ -308,7 +309,8 @@ def select(x: pd.DataFrame, settings: dict, covariates: list[str]) -> tuple[pd.D
         flow.append(("no_benign_breast_tumour_ct", ok))
     ok = ok & energy_ok(x, settings)
     flow.append(("energy_within_bounds", ok))
-    ok = ok & x.ffq_a.le(cap)
+    per = X.decimal_units(settings)
+    ok = ok & X.to_units(x.ffq_a, per).le(cap * per)
     flow.append(("ffq_a_within_cap", ok))
 
     high_all = x.ffq_b_high & need_b
@@ -332,7 +334,7 @@ def select(x: pd.DataFrame, settings: dict, covariates: list[str]) -> tuple[pd.D
     high = d.censored_at_ffq_b
     d["exposure"] = d.ffq_a if timing in ("baseline_common", "baseline_prospective") else d.cavg
     d = d.sort_index()
-    d["q"] = X.quintiles(d.exposure)
+    d["q"] = X.quintiles(d.exposure, X.exposure_units(settings))
     d["score"] = X.quintile_medians(d.exposure, d.q)
     d["followed"] = d.time.gt(0)
     d["in_cc"] = d.followed & d[covariates].notna().all(axis=1)

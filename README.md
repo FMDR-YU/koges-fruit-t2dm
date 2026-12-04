@@ -79,8 +79,8 @@ must be empty. `--emit-dir` receives the true values and stays where the data ar
 | AS follow-up waves | AS2–AS9 (AS10 not used) | — |
 | Model 2 covariates | age, sex, BMI, education, income, waist, log(1+MVPA min/week), smoking, alcohol (g/day), vegetables (servings/week), family history of diabetes, hypertension, energy, baseline impaired fasting glucose | `S07_no_income` |
 | Cox ties | Efron | `S05_breslow` |
-| Quintiles | cohort-specific, cut at the 20th/40th/60th/80th percentiles; equal intakes share a quintile (group sizes can differ slightly; results do not depend on participant IDs or row order) | — |
-| Exposure timing | two-FFQ average | `S08_timing_baseline_common`, `S09_timing_baseline_prospective`, `S10_timing_exclude_known`, `S11_timing_time_updated` |
+| Quintiles | cohort-specific (pooled quintiles for the pooled model), cut at the 20th/40th/60th/80th percentiles (linear interpolation), computed exactly on the 1/20 serving/week scale of the two-FFQ average; an intake equal to a cut point belongs to the lower quintile and equal intakes share a quintile (group sizes can differ slightly; results do not depend on participant IDs, row order or floating-point rounding) | — |
+| Exposure timing | two-FFQ average | `S08_timing_baseline_common`, `S09_timing_baseline_prospective`, `S10_timing_exclude_known`, `S11_timing_time_updated` (FFQ A up to and including the FFQ B month, the two-FFQ average from the next month, primary cut points) |
 | Missing covariates | complete cases | `S12_missing` (MI-PMM m = 20 with Rubin's rules incl. RERI; complete-case IPW; IPTW Q5 vs Q1 with balance) |
 | Earlier KJFM 2024 report (CT) | — | `S13_kjfm_bridge` (bridging analysis: total fruit per serving/week alone vs mutually adjusted for individual fruits, with and without that report's exclusions) |
 
@@ -93,7 +93,7 @@ Per scenario folder: `flow.csv`, `table2_counts.csv` (N, events, person-years, i
 quintile), `table2_models.csv` (Model 1 and 2 HRs, P for trend), `table3.csv` and
 `table3_components.csv` (Q5 vs Q1 by stratum and subgroup, IV-pooled urban and rural),
 `etable2_interaction.csv` (HR00/10/01/11, multiplicative P, RERI, AP from one fit),
-`quintile_cutpoints.csv`; for the primary scenario also `table1_descriptives.csv`,
+`quintile_cutpoints.csv` (the percentile cut points used and the median of each quintile); for the primary scenario also `table1_descriptives.csv`,
 `etable5_intake_items.csv`, `etable6_as_internal.csv` and `timing_aggregate.csv`.
 The `summary` folder holds `sensitivity_results.csv`, `model_log.csv` (every model with its
 risk-set ID, N, events and warnings) and `qa_checks.csv`. At the top level:
@@ -113,19 +113,35 @@ A failure gives exit code 3.
 **Input check.** `--check-inputs` reads every wave and lists, per wave, the number of
 participants and the variables that were not found, without fitting any model.
 
-**Small cells.** In the internal folder, counts from 1 to 4 are listed in `small_cells.csv` (file,
-line number in that file with the header as line 1, column, value) and keep their true values.
-The export copy (`--export-dir`, or `python -m koges_fruit_t2dm.export --emit-dir <internal>
---export-dir <new folder>`) shows them as `<5`; no row is dropped, nothing is set to 0 and
-estimates are copied unchanged. A cell from which a masked count could be recovered by
-subtraction within the same file is shown as `masked` (Table 1: N total = N valid + missing,
-repeated N valid / missing, sum of level counts, percentages, group sums such as AS = Ansan +
-Ansung; Table 2 counts: Pooled = sum of cohorts when exact; Table 3 components: overall = sum of
-the levels of a subgroup; flow: N before a step = N after + excluded). Identities across files
-are not checked. `masking_log.csv` lists every masked cell (file, line, column, reason) without
-values; `small_cells.csv` is not copied. The export QA (in the export `manifest.json`) fails the
-run if a count from 1 to 4 is left or if any cell other than the logged ones differs from the
-internal copy.
+**Small cells.** Every output column is registered in a field schema (`outputs.py`) as a count
+or another field; an unregistered column stops the run. In the internal folder, counts from 1 to
+4 are listed in `small_cells.csv` (file, line number in that file with the header as line 1,
+column, value) and keep their true values. The export copy (`--export-dir`, or
+`python -m koges_fruit_t2dm.export --emit-dir <internal> --export-dir <new folder>`) shows them
+as `<5`; no row is dropped, nothing is set to 0 and estimates are copied unchanged. A cell from
+which a masked count could be recovered is shown as `masked`. The rules are sums that hold
+exactly in the data, within a file (Table 1 margins, levels and group sums; Pooled = CT + AS + NC
+over all quintiles; subgroup levels; flow steps) and across all files (flow and Table 2, Table 2
+and the model tables, Table 3 and its components, the interaction cells, the AS area table, the
+timing, missing-data and KJFM tables, the sensitivity summary, and the same quantity in another
+scenario folder). Percentages that imply a count of 1–4 and incidence rates with a masked
+numerator are masked too. After masking, interval reasoning over all the sums (a `<5` cell lies
+in 1–4, a `masked` cell is ≥ 0) must leave every masked count with at least two possible values.
+`masking_log.csv` lists every masked cell (file, line, column, reason) without values;
+`small_cells.csv`, `summary/model_log.csv` and `summary/qa_checks.csv` are not copied. The export
+QA (in the export `manifest.json`) recomputes all sums from the internal values and fails the run
+if a count from 1 to 4 is left, a sum has exactly one masked cell, a masked count is pinned to a
+single value, or any cell other than the logged ones differs from the internal copy.
+
+## Changes
+
+- **0.9.2** (December 2026). Corrections found by independent review after the 0.9.1 results:
+  intakes and quintile cut points on an exact decimal scale (in 0.9.1 a few equal intakes,
+  stored as slightly different binary numbers, could fall into different quintiles); S11 enters
+  the second interval after the FFQ B month (0.9.1 counted those participants twice in that
+  month's risk set) and uses the primary cut points; export masking extended to registered count
+  fields, sums across files and interval checks. All results were regenerated.
+- **0.9.1** (December 2026). First public release.
 
 ## Tests
 
