@@ -68,6 +68,7 @@ must be empty. `--emit-dir` receives the true values and stays where the data ar
 | Rural stratum | NC + AS-Ansung (AS area 1 = Ansung, 2 = Ansan) | `S01_rural_nc_only` |
 | Cohort indicators in pooled and interaction models | included (CT reference) | `S02_no_cohort_terms` |
 | Energy exclusion | men 800–4,000, women 500–3,500 kcal/day | `S03_common_energy` (500–4,500) |
+| Baseline age | 40–69 years inclusive, the recruitment age range common to the three cohorts (first exclusion step) | — |
 | Exclusions | baseline T2DM (five criteria), reported cancer, CT benign breast tumour (separate step) | — |
 | AS wave-1 months consumed (not recorded) | item-specific median months/12 from the AS wave-3 FFQ | — |
 | Monthly FFQ frequencies | converted with 4.33 weeks per month; portion code used as recorded | — |
@@ -135,6 +136,9 @@ single value, or any cell other than the logged ones differs from the internal c
 
 ## Changes
 
+- **0.9.3** (December 2026). Baseline age restricted to 40–69 years, the age range of the study
+  population; versions 0.9.0–0.9.2 had no upper age limit and included participants aged 70 or
+  over (CT and NC). All results were regenerated.
 - **0.9.2** (December 2026). Corrections found by independent review after the 0.9.1 results:
   intakes and quintile cut points on an exact decimal scale (in 0.9.1 a few equal intakes,
   stored as slightly different binary numbers, could fall into different quintiles); S11 enters

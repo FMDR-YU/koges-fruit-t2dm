@@ -293,8 +293,11 @@ def select(x: pd.DataFrame, settings: dict, covariates: list[str]) -> tuple[pd.D
     timing = settings["exposure.timing"]
     cap = settings["exposure.cap"]
     flow = [("enrolled", pd.Series(True, index=x.index))]
+    lo, hi = settings["eligibility.age_range"]
+    ok = x.age.between(lo, hi)
+    flow.append(("age_within_range", ok))
     need_b = timing != "baseline_prospective"
-    ok = x.ffq_a.notna() & (x.ffq_b.notna() if need_b else True)
+    ok = ok & x.ffq_a.notna() & (x.ffq_b.notna() if need_b else True)
     flow.append(("valid_ffq" if not need_b else "two_valid_ffqs", ok))
     ok = ok & ~x.base_dm
     flow.append(("no_baseline_t2dm", ok))

@@ -12,6 +12,7 @@ PRIMARY: dict = {
     "eligibility.energy_bounds": "sex_specific",
     "eligibility.ct_benign_breast": True,
     "eligibility.cancer_exclusion": "any_reported",
+    "eligibility.age_range": [40, 69],
     "exposure.as1_months": "as3_item_median",
     "exposure.weeks_per_month": 4.33,
     "exposure.min_items": {"CT": 5, "AS": 2, "NC": 6},

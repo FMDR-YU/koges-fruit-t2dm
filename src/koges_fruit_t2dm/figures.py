@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 STEP_LABELS = {
+    "age_within_range": "Aged under 40 or over 69 years",
     "two_valid_ffqs": "Without two valid FFQs",
     "valid_ffq": "Without a valid baseline FFQ",
     "no_baseline_t2dm": "Type 2 diabetes at baseline",
@@ -34,51 +35,130 @@ def _cc_counts(t2: pd.DataFrame, group: str) -> tuple | None:
     return (r.n.iloc[0], r.events.iloc[0]) if len(r) else None
 
 
-def figure1(flow: pd.DataFrame, t2: pd.DataFrame, path_stem: Path) -> list[Path]:
+def _num(v):
+    x = pd.to_numeric(v, errors="coerce")
+    return None if pd.isna(x) else float(x)
+
+
+def exclusion_boxes(f: pd.DataFrame) -> list[tuple[str, object, bool]]:
+    boxes: list[tuple[str, object, bool]] = []
+    before = _num(f.loc["enrolled", "n"]) if "enrolled" in f.index else None
+    run: list[str] = []
+    for step in f.index:
+        if step not in STEP_LABELS or step == "complete_case_model2":
+            continue
+        ex, n = f.loc[step, "excluded"], _num(f.loc[step, "n"])
+        hidden = _num(ex) is None and not pd.isna(ex)
+        if run or hidden:
+            run.append(step)
+            if n is not None and before is not None:
+                labels = [STEP_LABELS[s] for s in run
+                          if _num(f.loc[s, "excluded"]) is None or _num(f.loc[s, "excluded"]) > 0]
+                boxes.append((" or ".join(labels), before - n, len(labels) > 1))
+                run = []
+            if n is not None:
+                before = n
+            continue
+        if _num(ex) is not None and _num(ex) > 0:
+            boxes.append((STEP_LABELS[step], ex, False))
+        before = n if n is not None else before
+    for step in run:
+        ex = f.loc[step, "excluded"]
+        if _num(ex) is None or _num(ex) > 0:
+            boxes.append((STEP_LABELS[step], ex, False))
+    return boxes
+
+
+def setting_rows(t1: pd.DataFrame | None, t3: pd.DataFrame) -> list[dict]:
+    rows = []
+    for s, comp in (("Urban", "CT + AS-Ansan"), ("Rural", "NC + AS-Ansung")):
+        r3 = t3[(t3.subgroup == "overall") & (t3.setting == s)]
+        n_an = None
+        if t1 is not None and len(t1):
+            r1 = t1[(t1.group == s) & (t1.variable == "age")]
+            n_an = r1.n_total.iloc[0] if len(r1) else None
+        if len(r3) or n_an is not None:
+            rows.append(dict(setting=s, components=comp, analytic_n=n_an,
+                             hr_n=r3.n.iloc[0] if len(r3) else None,
+                             hr_events=r3.events.iloc[0] if len(r3) else None))
+    return rows
+
+
+def _wave_note() -> str:
+    from .cohort import FFQ_B_WAVE
+    same = sorted(c for c, w in FFQ_B_WAVE.items() if w == 2)
+    other = sorted(c for c, w in FFQ_B_WAVE.items() if w != 2)
+    parts = [f"{' and '.join(same)}: waves 1 and 2"] + [f"{c}: waves 1 and {FFQ_B_WAVE[c]}" for c in other]
+    return ("Exposure: average of the baseline FFQ (FFQ A) and the follow-up FFQ (FFQ B); "
+            + "; ".join(parts) + ".")
+
+
+def figure1(flow: pd.DataFrame, t2: pd.DataFrame, path_stem: Path, t3: pd.DataFrame | None = None,
+            t1: pd.DataFrame | None = None) -> list[Path]:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     cohorts = [c for c in ("CT", "AS", "NC") if c in set(flow.cohort)]
-    fig, axes = plt.subplots(1, len(cohorts), figsize=(4.2 * len(cohorts), 7.2))
-    axes = [axes] if len(cohorts) == 1 else list(axes)
-    for ax, c in zip(axes, cohorts):
+    settings = setting_rows(t1, t3) if t3 is not None else []
+    box = dict(boxstyle="round,pad=0.4", fc="white", ec="black", lw=0.8)
+    side = dict(boxstyle="round,pad=0.3", fc="#f2f2f2", ec="#666666", lw=0.6)
+    main_box = dict(ha="center", va="top", fontsize=8.5, bbox=box)
+    side_box = dict(ha="center", va="top", fontsize=7.5, bbox=side)
+    items = []
+    joined_any = False
+    depths = []
+    for i, c in enumerate(cohorts):
+        x = (i + 0.5) / len(cohorts)
         f = flow[flow.cohort == c].set_index("step")
-        ax.set_axis_off()
-        ax.set_xlim(0, 1)
-        y = 0.97
-        box = dict(boxstyle="round,pad=0.4", fc="white", ec="black", lw=0.8)
-        side = dict(boxstyle="round,pad=0.3", fc="#f2f2f2", ec="#666666", lw=0.6)
-        ax.text(0.5, y, f"{COHORT_TITLES.get(c, c)}\nBaseline participants\nn = {_fmt(f.loc['enrolled', 'n'])}",
-                ha="center", va="top", fontsize=8.5, bbox=box)
-        y -= 0.09
-        for step, label in STEP_LABELS.items():
-            if step not in f.index or step == "complete_case_model2":
-                continue
-            ex = f.loc[step, "excluded"]
-            num = pd.to_numeric(ex, errors="coerce")
-            if pd.isna(ex) or (pd.notna(num) and num == 0):
-                continue
-            ax.text(0.5, y, f"Excluded: {label}\nn = {_fmt(ex)}", ha="center", va="top", fontsize=7.5, bbox=side)
-            y -= 0.075
-        ax.text(0.5, y, f"Analytic sample\nn = {_fmt(f.loc['analytic', 'n'])}", ha="center", va="top",
-                fontsize=8.5, bbox=box)
-        y -= 0.085
+        d = 0.12
+        items.append((x, d, f"{COHORT_TITLES.get(c, c)}\nBaseline participants\nn = {_fmt(f.loc['enrolled', 'n'])}",
+                      main_box))
+        d += 0.72
+        for label, count, joined in exclusion_boxes(f):
+            joined_any |= joined
+            text = (f"Excluded: {label.replace(' or ', ' or' + chr(10))}*" if joined else f"Excluded: {label}")
+            items.append((x, d, f"{text}\nn = {_fmt(count)}", side_box))
+            d += 0.53 + 0.17 * text.count("\n")
+        items.append((x, d, f"Analytic sample\nn = {_fmt(f.loc['analytic', 'n'])}", main_box))
+        d += 0.62
         if "complete_case_model2" in f.index:
-            ax.text(0.5, y, f"Excluded: {STEP_LABELS['complete_case_model2']}\n"
-                            f"n = {_fmt(f.loc['complete_case_model2', 'excluded'])}",
-                    ha="center", va="top", fontsize=7.5, bbox=side)
-            y -= 0.075
+            items.append((x, d, f"Excluded: {STEP_LABELS['complete_case_model2']}\n"
+                                f"n = {_fmt(f.loc['complete_case_model2', 'excluded'])}", side_box))
+            d += 0.53
         cc = _cc_counts(t2, c)
         if cc:
-            ax.text(0.5, y, f"Model 2 complete cases\nn = {_fmt(cc[0])}; incident T2DM = {_fmt(cc[1])}",
-                    ha="center", va="top", fontsize=8.5, bbox=box)
-            y -= 0.085
+            items.append((x, d, f"Model 2 complete cases\nn = {_fmt(cc[0])}; incident T2DM = {_fmt(cc[1])}",
+                          main_box))
+            d += 0.55
         if "ffq_b_above_cap_censored" in f.index:
-            ax.text(0.5, y, f"FFQ B above cap: FFQ A used,\nfollow-up censored at FFQ B (n = "
-                            f"{_fmt(f.loc['ffq_b_above_cap_censored', 'n'])})",
-                    ha="center", va="top", fontsize=7, color="#444444")
-    fig.tight_layout()
+            items.append((x, d + 0.05, f"FFQ B above cap: FFQ A used,\nfollow-up censored at FFQ B (n = "
+                                       f"{_fmt(f.loc['ffq_b_above_cap_censored', 'n'])})",
+                          dict(ha="center", va="top", fontsize=7, color="#444444")))
+            d += 0.4
+        depths.append(d)
+    d = max(depths) + 0.25
+    notes = [_wave_note()]
+    if settings:
+        for j, s in enumerate(settings):
+            lines = [f"{s['setting']} ({s['components']})"]
+            if s["analytic_n"] is not None:
+                lines.append(f"Analytic sample n = {_fmt(s['analytic_n'])}")
+            if s["hr_n"] is not None:
+                lines.append(f"Urban-rural hazard ratios: Q1 and Q5 complete cases\n"
+                             f"n = {_fmt(s['hr_n'])}; incident T2DM = {_fmt(s['hr_events'])}")
+            items.append(((j + 0.5) / len(settings), d, "\n".join(lines), main_box))
+        d += 0.95
+        notes.append("Urban-rural hazard ratios (Table 3, Figure 2) compare the highest with the lowest quintile "
+                     "of each cohort (Model 2 complete cases in those two quintiles).")
+    if joined_any:
+        notes.append("* Shown as one step: the separate counts are withheld because one of them could reveal a "
+                     "cell of fewer than 5 participants.")
+    height = d + 0.2 + 0.16 * len(notes)
+    fig = plt.figure(figsize=(4.3 * max(len(cohorts), 2), height))
+    for x, depth, text, style in items:
+        fig.text(x, 1 - depth / height, text, **style)
+    fig.text(0.01, 0.08 / height, "\n".join(notes), fontsize=6.8, color="#444444", va="bottom")
     return _save(fig, path_stem)
 
 
@@ -163,8 +243,9 @@ def main(argv=None) -> int:
     flow = pd.read_csv(src / "flow.csv")
     t2 = pd.read_csv(src / "table2_models.csv")
     t3 = pd.read_csv(src / "table3.csv")
+    t1 = pd.read_csv(src / "table1_descriptives.csv") if (src / "table1_descriptives.csv").exists() else None
     rows = forest_rows(t2, t3)
-    files = figure1(flow, t2, out / f"figure1_flow_{a.scenario}")
+    files = figure1(flow, t2, out / f"figure1_flow_{a.scenario}", t3=t3, t1=t1)
     files += figure2(rows, out / f"figure2_forest_{a.scenario}")
     rows.to_csv(out / f"figure2_values_{a.scenario}.csv", index=False, float_format="%.6g",
                 lineterminator="\n")

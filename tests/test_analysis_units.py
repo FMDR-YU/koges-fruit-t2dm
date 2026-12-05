@@ -149,7 +149,7 @@ def _frame():
         "ffq_a": [50.0, 50.1, 10.0, 10.0, 10.0, 10.0],
         "ffq_b": [20.0, 20.0, 60.0, 60.0, 60.0, np.nan],
         "base_dm": False, "cancer": False, "benign_breast": False, "active_cancer_tx": False,
-        "energy": 2000.0, "male": 1.0,
+        "energy": 2000.0, "male": 1.0, "age": 55.0,
         "t_b": [48.0, 48.0, 48.0, 48.0, np.nan, 48.0],
         "base_month": 24000.0,
         "first_event_month": [np.nan, np.nan, 24048.0, 24030.0, np.nan, np.nan],
@@ -202,6 +202,17 @@ def test_two_ffq_boundaries_and_censoring():
     assert d.loc["P2", "exposure"] == 10 and d.loc["P0", "exposure"] == 35
     steps = {r["step"]: r["n"] for r in flow}
     assert steps["two_valid_ffqs"] == 5 and steps["analytic"] == 3
+
+
+def test_p31_baseline_age_outside_40_69_is_excluded_first():
+    st = settings_for("primary")
+    f = _frame()
+    f["age"] = [39.0, 40.0, 69.0, 70.0, 55.0, np.nan]
+    d, flow = _select(f, st, ["z"])
+    steps = [r["step"] for r in flow]
+    assert steps[:2] == ["enrolled", "age_within_range"]
+    assert {r["step"]: r["n"] for r in flow}["age_within_range"] == 3
+    assert "P0" not in d.index and "P3" not in d.index and "P2" in d.index
 
 
 def test_baseline_prospective_needs_only_ffq_a():
@@ -311,6 +322,36 @@ def test_figures_read_values_from_tables():
         v = pd.read_csv(out / "figure2_values_primary.csv")
         assert list(v.label) == ["CT", "Urban (CT + AS-Ansan)"] and v.hr.tolist() == [0.8, 0.7]
         assert (out / "figure1_flow_primary.pdf").exists() and (out / "figure2_forest_primary.png").exists()
+
+
+def test_figure1_joins_hidden_flow_steps_from_visible_sizes_only():
+    from koges_fruit_t2dm import figures
+    flow = pd.DataFrame([("AS", "enrolled", 1000, None), ("AS", "two_valid_ffqs", 800, 200),
+                         ("AS", "no_reported_cancer", 700, 100),
+                         ("AS", "energy_within_bounds", "masked", "masked"),
+                         ("AS", "ffq_a_within_cap", 650, "masked"),
+                         ("AS", "ffq_b_date_valid_if_capped", 650, 0), ("AS", "analytic", 650, 0)],
+                        columns=["cohort", "step", "n", "excluded"]).set_index("step")
+    boxes = figures.exclusion_boxes(flow)
+    assert boxes == [("Without two valid FFQs", 200, False), ("Reported cancer", 100, False),
+                     ("Energy intake out of range or FFQ A above 50 servings/week", 50.0, True)]
+    shown = flow.copy()
+    shown.loc["energy_within_bounds", ["n", "excluded"]] = [680, 20]
+    shown.loc["ffq_a_within_cap", "excluded"] = 30
+    assert [b[1] for b in figures.exclusion_boxes(shown)] == [200, 100, 20, 30]
+    open_run = flow.copy()
+    open_run.loc["ffq_a_within_cap", "n"] = "masked"
+    open_run.loc["ffq_b_date_valid_if_capped", "n"] = "masked"
+    open_run.loc["analytic", "n"] = "masked"
+    assert [b[1] for b in figures.exclusion_boxes(open_run)][2:] == ["masked", "masked"]
+    t1 = pd.DataFrame([dict(group="Urban", variable="age", n_total=900), dict(group="Rural", variable="age",
+                                                                               n_total=300)])
+    t3 = pd.DataFrame([dict(subgroup="overall", setting="Urban", n=400, events=40),
+                       dict(subgroup="overall", setting="Rural", n=100, events=20)])
+    rows = figures.setting_rows(t1, t3)
+    assert [(r["setting"], r["analytic_n"], r["hr_n"], r["hr_events"]) for r in rows] == \
+        [("Urban", 900, 400, 40), ("Rural", 300, 100, 20)]
+    assert "AS: waves 1 and 3" in figures._wave_note() and "CT and NC: waves 1 and 2" in figures._wave_note()
 
 
 def test_p28_float_variants_of_one_intake_share_a_quintile():
