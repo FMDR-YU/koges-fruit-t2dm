@@ -69,7 +69,7 @@ must be empty. `--emit-dir` receives the true values and stays where the data ar
 | Cohort indicators in pooled and interaction models | included (CT reference) | `S02_no_cohort_terms` |
 | Energy exclusion | men 800–4,000, women 500–3,500 kcal/day | `S03_common_energy` (500–4,500) |
 | Baseline age | 40–69 years inclusive, the recruitment age range common to the three cohorts (first exclusion step) | — |
-| Exclusions | baseline T2DM (five criteria), reported cancer, CT benign breast tumour (separate step) | — |
+| Exclusions | baseline T2DM (five criteria), reported cancer (benign breast tumour is not excluded; the CT step remains as an option, off by default) | — |
 | AS wave-1 months consumed (not recorded) | item-specific median months/12 from the AS wave-3 FFQ | — |
 | Monthly FFQ frequencies | converted with 4.33 weeks per month; portion code used as recorded | — |
 | Minimum valid fruit items, each FFQ | CT 5, AS 2, NC 6 (of 12) | — |
@@ -136,6 +136,8 @@ single value, or any cell other than the logged ones differs from the internal c
 
 ## Changes
 
+- **0.9.4** (December 2026). Benign breast tumour in CT is no longer an exclusion criterion; only reported cancer is, as
+  in the Methods of the submitted manuscript (`eligibility.ct_benign_breast` now defaults to false).
 - **0.9.3** (December 2026). Baseline age restricted to 40–69 years, the age range of the study
   population; versions 0.9.0–0.9.2 had no upper age limit and included participants aged 70 or
   over (CT and NC). All results were regenerated.

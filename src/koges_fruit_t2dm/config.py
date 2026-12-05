@@ -10,7 +10,7 @@ PRIMARY: dict = {
     "geo.rural": "nc_plus_ansung",
     "models.cohort_terms": True,
     "eligibility.energy_bounds": "sex_specific",
-    "eligibility.ct_benign_breast": True,
+    "eligibility.ct_benign_breast": False,
     "eligibility.cancer_exclusion": "any_reported",
     "eligibility.age_range": [40, 69],
     "exposure.as1_months": "as3_item_median",
